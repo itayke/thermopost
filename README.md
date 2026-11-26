@@ -14,7 +14,8 @@ noncommercial use. Commercial use needs a separate license, so get in touch.
 
 **Using a post rather than building one?** Start with
 [Getting Started](GETTING_STARTED.md), a short guide to the screen, the alarm, Wi-Fi
-and the Sheet.
+and the Sheet. Setting up a Sheet in a new Google account is a checklist of its own,
+[Setting Up Your Google Sheet](SHEET_SETUP.md).
 
 > **Working, and not finished.** Everything the device does day to day is built and
 > most of it is confirmed on hardware: the screens, the settings, the alarm, the
@@ -1325,6 +1326,7 @@ code is. Push the IDF dependency into the wrapper beside it.
 ```
 .
 ├── GETTING_STARTED.md      the guide for someone using a post
+├── SHEET_SETUP.md          the checklist for setting up a Sheet in another Google account
 ├── partitions.csv          nvs + otadata + two 3 MB app slots + littlefs (~9.9 MB)
 ├── sdkconfig.defaults      PSRAM, flash, partition table, FreeRTOS tick, console, LVGL
 ├── main/                   boot sequencer, board_pins, opt-in bring-up probe
