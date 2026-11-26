@@ -22,10 +22,11 @@ and a password if you chose one (step 7).
 
 1. In the Sheet, choose **Extensions › Apps Script**. A new tab opens with a file
    called `Code.gs`.
-2. Open the [setup guide](https://github.com/itayke/thermopost/blob/main/tools/cloud_apps_script.md)
-   and find section **1. Create the Sheet + script**. Copy the whole code block there,
-   using the copy button at its top right. It is long; take all of it.
-3. Back in `Code.gs`, delete everything, paste, and save (the disk icon, or Ctrl+S / ⌘S).
+2. Open the script: the `Code.gs` file sent with this checklist, or
+   [this link](https://raw.githubusercontent.com/itayke/thermopost/main/tools/Code.gs).
+   Select all of it (Ctrl+A / ⌘A) and copy. It is long; take all of it.
+3. Back in the editor's `Code.gs`, delete everything, paste, and save (the disk icon,
+   or Ctrl+S / ⌘S).
 4. **Optional, recommended: set a password.** Near the top is a line starting
    `const TOKEN =`. Replace the text between the quotes with a long random mix of
    letters and numbers, under 63 characters, and save again. Note it down. Leaving it
@@ -87,7 +88,7 @@ also appear. Leave those alone unless you're asked to change them for a software
 | --- | --- |
 | No test email | Check spam, then run `installAlerts` again. |
 | Posts are connected but the Sheet stays empty | Check that the web address and password were copied exactly. In the script editor, **Executions** (the list icon on the left) shows each upload and any error. |
-| You changed the script later | Use **Deploy › Manage deployments**, the pencil icon, **Version: New version**, then **Deploy**. Don't use *New deployment*: that creates a new web address, and every post would need it. |
+| You pasted a newer script | Use **Deploy › Manage deployments**, the pencil icon, **Version: New version**, then **Deploy**. Don't use *New deployment*: that creates a new web address, and every post would need it. |
 
 For using the posts and reading the Sheet day to day, see
-[Getting Started](GETTING_STARTED.md).
+[Getting Started](https://github.com/itayke/thermopost/blob/main/GETTING_STARTED.md).
