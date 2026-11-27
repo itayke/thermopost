@@ -90,7 +90,9 @@ in the same Drive folder.
 
 **Alert emails** go to the addresses in config › `alert_to`. You get one when
 something goes wrong, one when it's fixed, and a reminder while it lasts. They cover
-too hot or too cold, a low battery, and a post that has stopped reporting.
+too hot or too cold, a low battery, and a post that has stopped reporting. A post
+switched off with Turn Off sends one email saying so, and another when it's back on,
+instead of being reported as stopped.
 
 **To change the safe range** (in °C):
 

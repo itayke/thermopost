@@ -1170,6 +1170,10 @@ whole tab. See **7. The archive** in the guide.
 off the charger, and a post gone silent — one email when each opens, one when it
 clears, a reminder while it stays open, with thresholds and recipients in a `config`
 tab. Setup and the rules are in [`tools/cloud_apps_script.md`](tools/cloud_apps_script.md).
+**Turn Off** tells the Sheet on its way down: the panel goes dark at once, then the post
+waits up to `kOffUploadTimeoutMs` for one upload marked `off` before it sleeps, so a
+post switched off on purpose gets one "switched off" email instead of silence alerts
+every few hours. A post with no link goes off without it, and is called silent.
 Silence is the one a post cannot report itself, so every batch also carries `gap_s`,
 the longest the post means to go between uploads; the Sheet calls a post silent
 against its own cadence rather than a fixed threshold that an hourly post would trip
@@ -1401,6 +1405,7 @@ returns.
 | ✅ Built | the upload cadence — separate lit and dark floors on how often the radio comes up, bypassed by a flagged record |
 | ✅ Built | battery in the upload envelope — pack volts, percent and supply per batch, with a `posts` tab to alert from |
 | ✅ Built | manager alerts — the Apps Script emails on excursions, faults, low battery and silent posts, judged against each post's own upload gap |
+| ✅ Built | Off told to the Sheet — Turn Off's last upload marks the post `off`, one email instead of silence alerts. Not yet exercised on hardware |
 | ✅ Built | the hardware alert window — the MCP9808's own comparator tracks the band, ready for the ALERT wire |
 | ✅ Built | the ALERT line as a wake source — `ext1` beside touch on `ext0`, the wake cause logged, `power nap` to meter and prove it |
 | ✅ Built | the sleep mirror — alarm, upload deadline, record counter and supply flag kept across deep sleep, deadlines on the wall clock |

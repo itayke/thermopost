@@ -193,6 +193,8 @@ constexpr int kSocPoints = static_cast<int>(sizeof(kSocCurve) / sizeof(kSocCurve
 // refuses to boot.
 constexpr uint32_t kOffMagic = 0x0FF0FF01;
 RTC_DATA_ATTR uint32_t s_off_magic;
+// What turn_off() runs before sleeping; see on_turn_off().
+void (*s_off_hook)() = nullptr;
 
 // ext0 carries the touch line and ext1 the sensor's, so Turn Off keeps the wake it
 // always had. ext1 is armed ANY_LOW, which only fits an active-low ALERT.
@@ -832,8 +834,11 @@ void turn_off() {
   ESP_LOGW(kTag, "switching off; a held touch on the screen is the way back");
   // Blanked now rather than when the rail drops, so the screen goes out on the tap.
   display::set_on(false);
+  if (s_off_hook != nullptr) s_off_hook();
   stay_off();
 }
+
+void on_turn_off(void (*hook)()) { s_off_hook = hook; }
 
 void stay_off() {
   s_off_magic = kOffMagic;

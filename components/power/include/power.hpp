@@ -101,6 +101,10 @@ bool on_external_power();
 // down and calls stay_off() if it is not, so a post in a bag stays off.
 [[noreturn]] void turn_off();
 
+// Run by turn_off() once the panel is dark and before the post sleeps: the last word
+// another component has, such as telling the Sheet. One hook; registering replaces it.
+void on_turn_off(void (*hook)());
+
 // Back to Off from a wake that did not count, before the display is up.
 [[noreturn]] void stay_off();
 

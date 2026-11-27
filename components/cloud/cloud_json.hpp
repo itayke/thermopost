@@ -87,6 +87,9 @@ struct Envelope {
   // The band in force, so the Sheet shows what each post alarms on, wherever it was set.
   int16_t     band_min_c100 = kInvalidTempC100;
   int16_t     band_max_c100 = kInvalidTempC100;
+  // The post is being switched off, so the Sheet reports it as off rather than silent.
+  // Sent only when true: an ordinary batch says nothing about it.
+  bool        off = false;
 };
 
 // Escape a string's contents for embedding between JSON double quotes (does NOT

@@ -34,10 +34,13 @@ const STATUS_HEADERS = [
   // The band the post alarms on, and this post's own band instead of config's: the two
   // columns after it are edited by a person and kept like fw_pin.
   'band', 'band_min_c', 'band_max_c',
+  // TRUE while the post is switched off: its last batch said so, and silence is expected.
+  'off',
 ];
 const PIN_COL = STATUS_HEADERS.indexOf('fw_pin');
 const BAND_MIN_COL = STATUS_HEADERS.indexOf('band_min_c');
 const BAND_MAX_COL = STATUS_HEADERS.indexOf('band_max_c');
+const OFF_COL = STATUS_HEADERS.indexOf('off');
 
 // One row per release, written by tools/release.sh and never edited. `fw_target` in
 // config, or a post's `fw_pin`, names one of these by version.
@@ -124,6 +127,8 @@ function doPost(e) {
     const fwRejected = blankIfNull_(body.fw_rejected);
     // The band the post alarms on, wherever it was set. Blank from older firmware.
     const band = bandText_(body.band);
+    // Sent by Turn Off on its way down; absent from every other batch.
+    const off = body.off === true;
     const records = body.records || [];
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -184,7 +189,7 @@ function doPost(e) {
     // stale because a response was lost would raise exactly the wrong alarm.
     const batch = summarize_(records);
     const post = upsertStatus_(ss, device, name, battMv, battPct, ext, gapS, batch,
-                               firmware, fwRejected, band);
+                               firmware, fwRejected, band, off);
     const cfg = config_(ss);
 
     // This post's alerts now, while its batch is in hand. Silence is the timed
@@ -391,7 +396,7 @@ function widen_(sh, headers) {
 // One row per device, found by device id and rewritten in place. Returns the post as
 // the alert check reads it.
 function upsertStatus_(ss, device, name, battMv, battPct, ext, gapS, batch, firmware, fwRejected,
-                       band) {
+                       band, off) {
   let sh = ss.getSheetByName(STATUS);
   if (!sh) {
     sh = newTab_(ss, STATUS, STATUS_HEADERS);
@@ -416,7 +421,7 @@ function upsertStatus_(ss, device, name, battMv, battPct, ext, gapS, batch, firm
   const bandMin = prev ? prev[BAND_MIN_COL] : '';
   const bandMax = prev ? prev[BAND_MAX_COL] : '';
   const row = [device, name, new Date(), battMv, battPct, ext, lastIndex, gapS, temp,
-               firmware, fwRejected, pin, band, bandMin, bandMax];
+               firmware, fwRejected, pin, band, bandMin, bandMax, off ? true : ''];
 
   if (rowNum) {
     sh.getRange(rowNum, 1, 1, STATUS_HEADERS.length).setValues([row]);
@@ -439,6 +444,7 @@ function post_(row) {
     firmware: String(row[9] || ''), fwPin: String(row[PIN_COL] || '').trim(),
     band: row[STATUS_HEADERS.indexOf('band')] || '',
     bandMin: row[BAND_MIN_COL], bandMax: row[BAND_MAX_COL],
+    off: row[OFF_COL] === true,
   };
 }
 
@@ -550,13 +556,17 @@ function checkPost_(cfg, post, batch, now) {
   const limitMin = post.gapS
       ? cfg.silent_gaps * post.gapS / SEC_PER_MIN + cfg.silent_grace_min
       : cfg.silent_default_min;
-  const silentOn = !batch && post.lastSeen instanceof Date &&
+  // A post switched off said so on its way down, so its silence is expected.
+  const silentOn = !batch && !post.off && post.lastSeen instanceof Date &&
                    now - post.lastSeen > limitMin * MS_PER_MIN;
   // First, so a post coming back says so before anything its batch reminds of.
   step_(cfg, state, 'silent', silentOn, 'silent', label, 'reporting again', details, now, true);
-  // A silent post's readings are stale, so only the silence is repeated. Its other
-  // alerts stay open, and its first batch back reminds or clears them afresh.
-  const remind = !silentOn;
+  // Once when it goes off and once when it is back, never reminded.
+  step_(cfg, state, 'off', post.off, 'switched off', label, 'switched back on', details, now,
+        false);
+  // A silent or switched-off post's readings are stale, so nothing else is repeated. Its
+  // other alerts stay open, and its first batch back reminds or clears them afresh.
+  const remind = !silentOn && !post.off;
 
   // Temperature: the newest record decides. A batch that left the band and came back
   // inside one upload gets a message of its own, or it would never be heard of.

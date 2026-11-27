@@ -219,3 +219,12 @@ TEST_CASE("the envelope carries the band in force, null where it is unknown",
   CHECK(build_payload(env, nullptr, 0).find("\"band\":{\"min_c\":15.00,\"max_c\":-2.50}") !=
         std::string::npos);
 }
+
+TEST_CASE("only a batch sent on the way to Off says so", "[json][payload]") {
+  // The Sheet stops calling a switched-off post silent. An ordinary batch omits the key.
+  Envelope env{"tok", "dev", "post"};
+  CHECK(build_payload(env, nullptr, 0).find("\"off\"") == std::string::npos);
+  env.off = true;
+  CHECK(build_payload(env, nullptr, 0).find("\"max_c\":null},\"off\":true,\"records\":[]}") !=
+        std::string::npos);
+}

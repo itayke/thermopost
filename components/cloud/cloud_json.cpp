@@ -165,6 +165,10 @@ std::string build_payload(const Envelope& env, const RecordJson* recs, size_t n)
   out += ',';
   temp_field(out, "max_c", env.band_max_c100);
   out += "},";
+  if (env.off) {
+    bool_field(out, "off", true);
+    out += ',';
+  }
   key(out, "records");
   out += '[';
   for (size_t i = 0; i < n; ++i) {

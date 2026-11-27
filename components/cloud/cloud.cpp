@@ -116,6 +116,11 @@ constexpr EventBits_t kBitReconnect = 1u << 2;  // the backoff timer came due
 constexpr EventBits_t kBitUrgent    = 1u << 3;
 // The queue just drained to empty. Only a quiet wake waits on it.
 constexpr EventBits_t kBitDrained   = 1u << 4;
+// The Sheet accepted the batch saying this post is being switched off.
+constexpr EventBits_t kBitOffSaid   = 1u << 5;
+
+// How long Turn Off waits for that batch: one already in flight, then its own.
+constexpr uint32_t kOffUploadTimeoutMs = 2 * kHttpTimeoutMs;
 
 // --- mDNS -------------------------------------------------------------------
 // What makes a fleet usable: a laptop walks every post by name instead of
@@ -177,6 +182,8 @@ char      s_url[kUrlMax]     = {};
 char      s_token[kTokenMax] = {};
 uint32_t  s_hwm        = 0;       // absolute index of the next record to upload
 esp_err_t s_last_error = ESP_OK;
+// Turn Off is waiting: every batch says the post is going off until the queue is empty.
+bool      s_off_pending = false;
 
 // When the queue may next drain. Zero so the first record after boot goes at once,
 // whatever the cadence — a post that has just come up should prove it can reach the
@@ -222,6 +229,7 @@ void set_sync_state(SyncState y) { Lock l; s_sync = y; }
 
 bool is_connected() { Lock l; return s_wifi == WifiState::Connected; }
 bool configured()   { Lock l; return s_url[0] != '\0' && s_token[0] != '\0'; }
+bool off_pending()  { Lock l; return s_off_pending; }
 
 // "Already provisioned?" is just "are STA credentials stored?". The driver keeps
 // them in NVS for us (WIFI_STORAGE_FLASH), and esp_wifi_get_config reads that
@@ -556,6 +564,7 @@ BatchResult upload_batch() {
     std::snprintf(url, sizeof(url), "%s", s_url);
     env.token  = s_token;
     env.device = s_device_id;
+    env.off    = s_off_pending;
   }
   // The name is read fresh every batch rather than cached, which is what makes a
   // rename retag the queued backlog. That is the intended behaviour: renaming a
@@ -586,11 +595,6 @@ BatchResult upload_batch() {
 
   // Here as well as at init, for a log erased while the post runs.
   if (hwm > storage::next_index()) storage::raise_index_floor(hwm);
-  if (hwm >= storage::next_index()) return BatchResult::UpToDate;
-
-  auto* recs = static_cast<storage::TempRecord*>(
-      std::malloc(sizeof(storage::TempRecord) * kBatchSize));
-  if (recs == nullptr) return BatchResult::Failed;
 
   // The read reports where it actually started. It can be later than we asked
   // for: rotation drops the oldest block once the log passes its cap, and a post
@@ -600,23 +604,30 @@ BatchResult upload_batch() {
   // simply a gap — permanent, logged once, and not something that stalls every
   // later record behind a record that no longer exists.
   uint32_t first = hwm;
-  const size_t n = storage::read_from(hwm, recs, kBatchSize, &first);
-  if (n == 0) { std::free(recs); return BatchResult::UpToDate; }
-  if (first > hwm) {
-    ESP_LOGW(kTag, "rotation outran the uploader: %lu records dropped unsent (%lu..%lu)",
-             static_cast<unsigned long>(first - hwm),
-             static_cast<unsigned long>(hwm), static_cast<unsigned long>(first - 1));
+  size_t n = 0;
+  json::RecordJson* jbuf = nullptr;
+  if (hwm < storage::next_index()) {
+    auto* recs = static_cast<storage::TempRecord*>(
+        std::malloc(sizeof(storage::TempRecord) * kBatchSize));
+    if (recs == nullptr) return BatchResult::Failed;
+    n = storage::read_from(hwm, recs, kBatchSize, &first);
+    if (n > 0) {
+      if (first > hwm) {
+        ESP_LOGW(kTag, "rotation outran the uploader: %lu records dropped unsent (%lu..%lu)",
+                 static_cast<unsigned long>(first - hwm),
+                 static_cast<unsigned long>(hwm), static_cast<unsigned long>(first - 1));
+      }
+      jbuf = static_cast<json::RecordJson*>(std::malloc(sizeof(json::RecordJson) * n));
+      if (jbuf == nullptr) { std::free(recs); return BatchResult::Failed; }
+      for (size_t i = 0; i < n; ++i) jbuf[i] = to_json(recs[i], first + static_cast<uint32_t>(i));
+    }
+    std::free(recs);
   }
+  // Nothing to send, unless Turn Off is waiting on a batch that says so.
+  if (n == 0 && !env.off) return BatchResult::UpToDate;
 
-  std::string payload;
-  {
-    auto* jbuf = static_cast<json::RecordJson*>(std::malloc(sizeof(json::RecordJson) * n));
-    if (jbuf == nullptr) { std::free(recs); return BatchResult::Failed; }
-    for (size_t i = 0; i < n; ++i) jbuf[i] = to_json(recs[i], first + static_cast<uint32_t>(i));
-    payload = json::build_payload(env, jbuf, n);
-    std::free(jbuf);
-  }
-  std::free(recs);
+  const std::string payload = json::build_payload(env, jbuf, n);
+  std::free(jbuf);
 
   RespCtx resp{};
   int http_status = 0;
@@ -639,16 +650,25 @@ BatchResult upload_batch() {
     Lock l;
     // From `first`, not from the old mark: if rotation skipped us forward, the
     // records in between are gone and the mark has to move past them too.
-    s_hwm = first + static_cast<uint32_t>(n);
+    if (n > 0) s_hwm = first + static_cast<uint32_t>(n);
     new_hwm = s_hwm;
     s_last_error = ESP_OK;
   }
-  persist_hwm(new_hwm);
-  ESP_LOGI(kTag, "uploaded %u records, hwm=%lu/%lu", static_cast<unsigned>(n),
+  if (n > 0) persist_hwm(new_hwm);
+  ESP_LOGI(kTag, "uploaded %u records, hwm=%lu/%lu%s", static_cast<unsigned>(n),
            static_cast<unsigned long>(new_hwm),
-           static_cast<unsigned long>(storage::next_index()));
+           static_cast<unsigned long>(storage::next_index()), env.off ? ", going off" : "");
   // A new image's self-test is exactly this: it reached the Sheet and was accepted.
   ota::confirm();
+  if (env.off) {
+    // Said once the queue is empty, so the last batch the Sheet sees is one saying off.
+    if (n == 0 || new_hwm >= storage::next_index()) {
+      { Lock l; s_off_pending = false; }
+      xEventGroupSetBits(s_events, kBitOffSaid);
+    }
+    // No release or band: the post is about to sleep, and a download would be cut short.
+    return BatchResult::Ok;
+  }
   take_reply(resp.buf);
   return BatchResult::Ok;
 }
@@ -742,7 +762,7 @@ void sync_task(void* /*arg*/) {
     //
     // Nothing is lost by returning to the wait — the bits are cleared, but the next
     // record sets them again, and records are what this cadence is measured in.
-    if ((bits & kBitUrgent) == 0 && !upload_due()) continue;
+    if ((bits & kBitUrgent) == 0 && !off_pending() && !upload_due()) continue;
 
     // Drain everything above the mark, then go back to waiting. Both exits are
     // deliberate: up-to-date means there is nothing to do until something
@@ -771,6 +791,24 @@ void sync_task(void* /*arg*/) {
       vTaskDelay(pdMS_TO_TICKS(backoff));
       backoff = std::min(backoff * kBackoffFactor, kBackoffMaxMs);
     }
+  }
+}
+
+// Turn Off's last word: one batch saying the post is being switched off, so the Sheet
+// reports it as off rather than silent. Without a link the post goes off unsaid, and the
+// Sheet calls it silent as it always did.
+void say_off() {
+  WifiState w;
+  { Lock l; w = s_wifi; }
+  if (!configured() || (w != WifiState::Connected && w != WifiState::Connecting)) return;
+  xEventGroupClearBits(s_events, kBitOffSaid);
+  { Lock l; s_off_pending = true; }
+  xEventGroupSetBits(s_events, kBitUrgent);
+  const EventBits_t got = xEventGroupWaitBits(s_events, kBitOffSaid, pdTRUE, pdFALSE,
+                                              pdMS_TO_TICKS(kOffUploadTimeoutMs));
+  if ((got & kBitOffSaid) == 0) {
+    ESP_LOGW(kTag, "the Sheet did not hear about Off within %lu ms",
+             static_cast<unsigned long>(kOffUploadTimeoutMs));
   }
 }
 
@@ -1081,6 +1119,7 @@ esp_err_t init() {
     const esp_err_t srv = portal::start_server(&on_portal_submit);
     if (srv != ESP_OK) ESP_LOGE(kTag, "config form unavailable: %s", esp_err_to_name(srv));
     register_commands();
+    power::on_turn_off(&say_off);
   }
 
   // Before the sync task, which is the only other reader of the deadline.

@@ -38,7 +38,8 @@ relabel that post, not leave a seam in the middle of its history.
 batch, carrying its name, when it was last heard from, its pack voltage, whether
 it is on external power, the longest it means to go between uploads (`gap_s`), and
 what its newest record says about the band (`temp`: blank, `high`, `low` or
-`fault`), the firmware it runs, and the band it alarms on. `fw_pin`, `band_min_c` and
+`fault`), the firmware it runs, the band it alarms on, and whether it was switched off
+(`off`). `fw_pin`, `band_min_c` and
 `band_max_c` are the columns a person edits; see **5. Firmware updates** and **6. The
 alarm band**.
 
@@ -132,12 +133,13 @@ The script emails the fleet manager when a post needs attention. Two paths feed 
 | above its maximum / below its minimum / sensor fault | the newest record is flagged | the newest record is back in band |
 | left its band and came back | an upload holds flagged records but ends in band | — one message, nothing to clear |
 | battery low | `batt_pct` below `batt_low_pct` and not on external power | at or above `batt_clear_pct`, or on external power |
-| silent | nothing heard for `silent_gaps` × the post's `gap_s`, plus `silent_grace_min` | the next upload |
+| silent | nothing heard for `silent_gaps` × the post's `gap_s`, plus `silent_grace_min`, from a post that is not off | the next upload |
+| switched off | an upload says the post is going off | the next upload — never reminded |
 
 **One email when an alert opens, one when it clears**, and a reminder every
 `remind_hours` while it stays open. While a post is silent only the silence is
-repeated: its last reading is stale, so its other alerts stay open but quiet, and its
-first upload back either reminds or clears them. A post going from above its maximum to below
+repeated, and while it is off nothing is: its last reading is stale, so its other
+alerts stay open but quiet, and its first upload back either reminds or clears them. A post going from above its maximum to below
 its minimum is a new alert, not a reminder. The open/closed state lives in the
 script's properties rather than the Sheet, so nobody edits it by accident.
 
@@ -145,9 +147,14 @@ script's properties rather than the Sheet, so nobody edits it by accident.
 `gap_s`, the longest the post means to go between uploads — the longer of its two
 upload cadences, or its record interval when both are 0. A fixed threshold would
 fire all day on a post set to upload hourly. Posts on firmware too old to send it
-fall back to `silent_default_min`. A post switched off with **Turn Off** goes
-silent too, which is the honest reading — nobody can tell off from dead from out
-of range.
+fall back to `silent_default_min`.
+
+**A post switched off says so.** On its way down, **Turn Off** sends one last upload
+marked `off`. The script ticks the post's `off` cell, emails "switched off" once,
+and calls it neither silent nor reminds of anything until it uploads again, which
+clears the cell and emails "switched back on". A post with no link at that moment
+goes off without saying so, and is called silent as before: nobody can tell off from
+dead from out of range. Firmware too old to send `off` is always treated that way.
 
 **Battery alerts ignore posts that cannot measure themselves.** A blank `batt_pct`
 is no sense at all, not a flat pack.
